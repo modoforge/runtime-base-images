@@ -14,8 +14,8 @@ DATE_TAG ?=
 DATE_TAG_ARG = $(if $(DATE_TAG),--date-tag $(DATE_TAG),)
 TAG_ARG = --tag $(TAG)
 
-.PHONY: help all pytorch ffmpeg ffmpeg-pytorch cuda-toolkit \
-        push push-pytorch push-ffmpeg push-ffmpeg-pytorch push-cuda-toolkit
+.PHONY: help all pytorch ffmpeg ffmpeg-pytorch vllm cuda-toolkit \
+        push push-pytorch push-ffmpeg push-ffmpeg-pytorch push-vllm push-cuda-toolkit
 
 help:
 	@printf '%s\n' \
@@ -23,12 +23,14 @@ help:
 	  '  make pytorch             Build PyTorch image(s) locally' \
 	  '  make ffmpeg             Build FFmpeg locally' \
 	  '  make ffmpeg-pytorch     Build FFmpeg-PyTorch image(s) locally' \
+	  '  make vllm               Build upstream-derived vLLM image(s) locally' \
 	  '  make cuda-toolkit       Copy CUDA toolkit manifest(s) to PUSH_CUDA_TOOLKIT_IMAGE' \
 	  '  make all                Build all local image families; CUDA copy excluded' \
-	  '  make push               Push/copy all four image families' \
+	  '  make push               Push/copy all five image families' \
 	  '  make push-pytorch       Push PyTorch image(s)' \
 	  '  make push-ffmpeg        Push FFmpeg' \
 	  '  make push-ffmpeg-pytorch Push FFmpeg-PyTorch image(s)' \
+	  '  make push-vllm          Push upstream-derived vLLM image(s)' \
 	  '  make push-cuda-toolkit  Copy CUDA toolkit manifest(s)' \
 	  '' \
 	  'Variables:' \
@@ -46,6 +48,7 @@ all:
 	$(MAKE) ffmpeg
 	$(MAKE) pytorch TAG=all
 	$(MAKE) ffmpeg-pytorch TAG=all
+	$(MAKE) vllm TAG=all
 
 pytorch:
 	IMAGE_BASE="$(IMAGE_BASE)" scripts/build-pytorch.sh $(TAG_ARG) --platforms "$(PLATFORMS)" $(DATE_TAG_ARG)
@@ -56,6 +59,9 @@ ffmpeg:
 ffmpeg-pytorch:
 	IMAGE_BASE="$(IMAGE_BASE)" FFMPEG_IMAGE="$(FFMPEG_IMAGE)" scripts/build-ffmpeg-pytorch.sh $(TAG_ARG) --platforms "$(PLATFORMS)" $(DATE_TAG_ARG)
 
+vllm:
+	IMAGE_BASE="$(IMAGE_BASE)" scripts/build-vllm.sh $(TAG_ARG) --platforms "$(PLATFORMS)" $(DATE_TAG_ARG)
+
 # CUDA toolkit images are registry manifest copies, so even this non-prefixed
 # target publishes to PUSH_CUDA_TOOLKIT_IMAGE and never creates a local image.
 cuda-toolkit:
@@ -65,6 +71,7 @@ push:
 	$(MAKE) push-ffmpeg
 	$(MAKE) push-pytorch TAG=all
 	$(MAKE) push-ffmpeg-pytorch TAG=all
+	$(MAKE) push-vllm TAG=all
 	$(MAKE) push-cuda-toolkit TAG=all
 
 push-pytorch:
@@ -75,5 +82,8 @@ push-ffmpeg:
 
 push-ffmpeg-pytorch:
 	IMAGE_BASE="$(PUSH_IMAGE_BASE)" FFMPEG_IMAGE="$(PUSH_FFMPEG_IMAGE)" scripts/build-ffmpeg-pytorch.sh $(TAG_ARG) --push $(DATE_TAG_ARG)
+
+push-vllm:
+	IMAGE_BASE="$(PUSH_IMAGE_BASE)" scripts/build-vllm.sh $(TAG_ARG) --push $(DATE_TAG_ARG)
 
 push-cuda-toolkit: cuda-toolkit

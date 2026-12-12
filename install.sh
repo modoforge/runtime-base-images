@@ -27,7 +27,7 @@ install_pytorch() {
     if [ "${TORCHCODEC_VERSION}" != "none" ] && [ "${torchcodec_from_pypi}" = 0 ]; then
         set -- "$@" "torchcodec==${TORCHCODEC_VERSION}"
     fi
-    if [ "${TRITON_VERSION}" != "none" ]; then
+    if [ "${CUDA_TAG}" != "cpu" ] && [ "${TRITON_VERSION}" != "none" ]; then
         set -- "$@" "triton==${TRITON_VERSION}; platform_machine == 'x86_64'"
     fi
     python -m pip install "$@"
@@ -83,6 +83,11 @@ if [ "${pytorch_installed}" = 0 ]; then
 fi
 
 [ "${pytorch_installed}" = 1 ]
+
+# Whisper needs Triton on Linux x86_64 even with a CPU PyTorch wheel.
+if [ "${CUDA_TAG}" = "cpu" ] && [ "${TRITON_VERSION}" != "none" ]; then
+    python -m pip install "triton==${TRITON_VERSION}; platform_machine == 'x86_64'"
+fi
 
 # TorchCodec 0.1.x CPU wheels are published on PyPI but are not present in the
 # PyTorch CPU index. Later CPU releases remain installed from that index.

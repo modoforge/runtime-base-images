@@ -77,6 +77,12 @@
       "base_tag": "torch2.9.0-py3.12-cu128",
       "libsndfile_package_version": "1.2.0-1+deb12u1",
       "libsndfile_version": "1.2.0"
+    },
+    {
+      "tag": "torch2.13.0-py3.12-cu130-ffmpeg6.1.6",
+      "base_tag": "torch2.13.0-py3.12-cu130",
+      "libsndfile_package_version": "1.2.0-1+deb12u1",
+      "libsndfile_version": "1.2.0"
     }
   ]
 }

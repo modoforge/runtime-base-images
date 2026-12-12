@@ -20,9 +20,15 @@ ENV PATH="/opt/ffmpeg/bin:${PATH}" \
 
 COPY --from=ffmpeg /opt/ffmpeg /opt/ffmpeg
 
-RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+ARG TARGETARCH
+RUN --mount=type=cache,id=apt-${TARGETARCH},target=/var/cache/apt,sharing=locked \
       set -eu; \
-      rm -f /etc/apt/apt.conf.d/docker-clean; \
+      clean=/etc/apt/apt.conf.d/docker-clean; \
+      if [ -f "$clean" ]; then \
+            backup="$(mktemp -d)"; \
+            mv "$clean" "$backup/"; \
+            trap 'mv "$backup/docker-clean" "$clean" && rmdir "$backup"' EXIT; \
+      fi; \
       apt-get -o Acquire::Retries=5 update; \
       attempt=1; \
       while ! apt-get -o Acquire::Retries=5 install -y --no-install-recommends \

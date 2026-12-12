@@ -13,7 +13,8 @@ ARG VULKAN_HEADERS_SHA256=7161da645dbd33fd4ea61eec08e0d77389a640010acbf4afc00234
 
 # Install the codec, filter, protocol, and hardware-API development surface used
 # by the published FFmpeg-PyTorch runtime bases. Vendor drivers remain host-provided.
-RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+ARG TARGETARCH
+RUN --mount=type=cache,id=apt-${TARGETARCH},target=/var/cache/apt,sharing=locked \
      set -eu; \
      rm -f /etc/apt/apt.conf.d/docker-clean; \
      apt-get -o Acquire::Retries=5 update; \

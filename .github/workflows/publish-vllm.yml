@@ -1,0 +1,68 @@
+name: Publish vLLM Runtime Bases
+
+on:
+  workflow_dispatch:
+    inputs:
+      image:
+        description: Exact vLLM image tag to publish, or all
+        required: true
+        default: all
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_BASE: ghcr.io/${{ github.repository_owner }}/runtime-base
+
+jobs:
+  matrix:
+    name: Resolve vLLM images
+    runs-on: ubuntu-latest
+    outputs:
+      images: ${{ steps.matrix.outputs.images }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: matrix
+        env:
+          REQUESTED_IMAGE: ${{ inputs.image }}
+        run: |
+          if [[ "$REQUESTED_IMAGE" != "all" ]] \
+              && ! jq -e --arg tag "$REQUESTED_IMAGE" '.include[] | select(.tag == $tag)' vllm-matrix.json >/dev/null; then
+            echo "Unknown vLLM image tag: $REQUESTED_IMAGE" >&2
+            exit 64
+          fi
+          echo 'images={"include":'"$(jq -c --arg requested "$REQUESTED_IMAGE" '
+            .platforms as $platforms
+            | [.include[] as $entry
+                | $entry + {
+                    platforms: (($platforms["base-overrides"][$entry.tag]
+                      // $platforms.default) | join(","))
+                  }
+                | select($requested == "all" or .tag == $requested)]
+          ' vllm-matrix.json)"'}' >> "$GITHUB_OUTPUT"
+
+  publish:
+    name: ${{ matrix.tag }}
+    needs: matrix
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.matrix.outputs.images) }}
+    runs-on: ubuntu-latest
+    concurrency:
+      group: runtime-base-${{ matrix.tag }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v4
+      - name: Publish vLLM runtime base
+        env:
+          TZ: UTC
+        run: make push-vllm TAG="${{ matrix.tag }}" PUSH_IMAGE_BASE="$IMAGE_BASE" DATE_TAG="$(git show -s --format=%cd --date=format-local:%Y%m%d "$GITHUB_SHA")"

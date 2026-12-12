@@ -1,0 +1,78 @@
+name: Verify consumer compatibility
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compatibility:
+    name: Check ${{ matrix.repository }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        repository:
+          - runtime-document
+          - runtime-image-generation
+          - runtime-speech
+          - runtime-tts
+          - runtime-video-generation
+    steps:
+      - name: Check out candidate matrices
+        uses: actions/checkout@v7
+        with:
+          path: candidate
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*-matrix.json
+
+      - name: Read consumer declarations from main
+        uses: actions/checkout@v7
+        with:
+          repository: modoforge/${{ matrix.repository }}
+          ref: main
+          path: consumer
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /runtimes/*/pyproject.toml
+
+      - name: Resolve the consumer's pinned runtime-common commit
+        id: common
+        run: |
+          git -C candidate log -1 --format='runtime-base-images %H'
+          git -C consumer log -1 --format='${{ matrix.repository }} %H'
+          sha=$(git -C consumer ls-tree HEAD -- runtime-common | awk '$1 == "160000" {print $3}')
+          if [[ ! "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Missing runtime-common submodule pin in ${{ matrix.repository }}"
+            exit 1
+          fi
+          echo "runtime-common $sha"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the pinned validator
+        uses: actions/checkout@v7
+        with:
+          repository: modoforge/runtime-common
+          ref: ${{ steps.common.outputs.sha }}
+          path: runtime-common
+          persist-credentials: false
+          sparse-checkout: scripts
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Validate consumer image declarations
+        run: |
+          if [[ ! -f runtime-common/scripts/base_image_matrix.py ]]; then
+            echo "::error::Update the runtime-common pin in ${{ matrix.repository }} to a commit with matrix validation"
+            exit 1
+          fi
+          python runtime-common/scripts/runtime_config.py check consumer --base-images-dir candidate

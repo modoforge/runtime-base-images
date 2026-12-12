@@ -86,6 +86,7 @@ while IFS= read -r row; do
   run docker buildx build \
     --platform "$target_platforms" \
     --file "${ROOT}/runtime-base.dockerfile" \
+    --build-arg "MODOFORGE_USE_CHINA_MIRRORS=${MODOFORGE_USE_CHINA_MIRRORS:-0}" \
     --build-arg "PYTHON_VERSION=$(jq -r '.python' <<<"$row")" \
     --build-arg "NUMPY_VERSION=$(jq -r '.numpy' <<<"$row")" \
     --build-arg "TORCH_VERSION=$(jq -r '.torch' <<<"$row")" \

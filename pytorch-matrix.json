@@ -8,7 +8,7 @@
       "torchaudio": "2.3.1",
       "torchvision": "0.18.1",
       "torchcodec": "none",
-      "triton": "none",
+      "triton": "2.3.1",
       "cuda_version": "none",
       "cuda_tag": "cpu"
     },
@@ -203,6 +203,30 @@
       "triton": "3.6.0",
       "cuda_version": "12.8",
       "cuda_tag": "cu128"
+    },
+    {
+      "tag": "torch2.10.0-py3.12-cu128",
+      "python": "3.12",
+      "numpy": "1.26.4",
+      "torch": "2.10.0",
+      "torchaudio": "2.10.0",
+      "torchvision": "0.25.0",
+      "torchcodec": "0.10.0",
+      "triton": "3.6.0",
+      "cuda_version": "12.8",
+      "cuda_tag": "cu128"
+    },
+    {
+      "tag": "torch2.13.0-py3.12-cu130",
+      "python": "3.12",
+      "numpy": "2.2.6",
+      "torch": "2.13.0",
+      "torchaudio": "2.11.0",
+      "torchvision": "0.28.0",
+      "torchcodec": "0.14.0",
+      "triton": "3.7.1",
+      "cuda_version": "13.0",
+      "cuda_tag": "cu130"
     }
   ],
   "platforms": {

@@ -1,0 +1,42 @@
+{
+  "include": [
+    {
+      "tag": "hpd-parsing-vllm-latest-nvidia-gpu",
+      "upstream_image": "ccr-2vdh3abv-pub.cnc.bj.baidubce.com/paddlepaddle/hpd-parsing-vllm:latest-nvidia-gpu@sha256:87496aa5dd702a7df6c70bb00c29d5bf8d1a0f0505d66b613fafa6f71cd72de2",
+      "python": "3.10",
+      "numpy": "2.2.6",
+      "torch": "2.10.0",
+      "torchaudio": "2.10.0",
+      "torchvision": "0.25.0",
+      "torchcodec": "none",
+      "triton": "3.6.0",
+      "cuda_version": "12.8",
+      "cuda_tag": "cu128",
+      "vllm": "0.17.1+hpdparsing",
+      "image_python": "/home/hpd/venv/bin/python",
+      "python_prefix": "/home/hpd/venv"
+    },
+    {
+      "tag": "vllm-openai-v0.30.0",
+      "upstream_image": "docker.io/vllm/vllm-openai:v0.30.0@sha256:5f5e535216848d0c52159c8c13a0af04be5f6fe1a84e79914300610796f76d40",
+      "python": "3.12",
+      "numpy": "2.2.6",
+      "torch": "2.13.0",
+      "torchaudio": "2.11.0",
+      "torchvision": "0.28.0",
+      "torchcodec": "0.16.0",
+      "triton": "3.7.1",
+      "cuda_version": "13.0",
+      "cuda_tag": "cu130",
+      "vllm": "0.30.0",
+      "image_python": "/usr/bin/python3",
+      "python_prefix": ""
+    }
+  ],
+  "platforms": {
+    "default": [
+      "linux/amd64"
+    ],
+    "base-overrides": {}
+  }
+}
