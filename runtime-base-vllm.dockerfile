@@ -49,7 +49,21 @@ USER root
 ENTRYPOINT []
 CMD ["bash"]
 
+# Upstream vLLM images (for example vllm/vllm-openai:v0.30.0) may use
+# `uv pip install --override` (via UV_OVERRIDE=/etc/uv-overrides.txt) to
+# upgrade a transitive CUDA library such as nvidia-nccl-cu13 without updating
+# the parent wheel's Requires-Dist metadata (torch still pins 2.29.7 while
+# 2.30.7 is installed). Downstream ModoForge runtimes install with standard
+# `pip install --constraint` and freeze base packages, which cannot override
+# Requires-Dist and would otherwise fail with ResolutionImpossible.
+#
+# Reconcile conflicting installed .dist-info/METADATA and RECORD entries with
+# UV_OVERRIDE here at the base-image boundary, re-check consistency from a
+# fresh interpreter, and then run read-only base verification.
 RUN --network=none \
     --mount=type=tmpfs,target=/tmp \
+    --mount=type=bind,source=scripts/sync-uv-overrides.py,target=/run/sync-uv-overrides.py,ro \
     --mount=type=bind,source=scripts/verify-vllm.py,target=/run/verify-vllm.py,ro \
-    HOME=/tmp "${MODOFORGE_IMAGE_PYTHON}" -B -E /run/verify-vllm.py
+    HOME=/tmp "${MODOFORGE_IMAGE_PYTHON}" -B -E /run/sync-uv-overrides.py \
+    && HOME=/tmp "${MODOFORGE_IMAGE_PYTHON}" -B -E /run/sync-uv-overrides.py --check \
+    && HOME=/tmp "${MODOFORGE_IMAGE_PYTHON}" -B -E /run/verify-vllm.py

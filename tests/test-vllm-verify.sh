@@ -2,7 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# Verify the vLLM Dockerfile runs scripts/verify-vllm.py inside a single network-disabled RUN instruction.
+# Verify the vLLM Dockerfile reconciles UV_OVERRIDE metadata and runs scripts/verify-vllm.py
+# inside a single network-disabled RUN instruction.
 awk '
   /^RUN / {
     block = $0
@@ -13,6 +14,18 @@ awk '
       found = 1
       if (index(block, "--network=none") == 0) {
         print "verify-vllm.py RUN is missing --network=none" > "/dev/stderr"
+        exit 1
+      }
+      if (index(block, "source=scripts/sync-uv-overrides.py") == 0) {
+        print "verify-vllm.py RUN is missing bind mount for scripts/sync-uv-overrides.py" > "/dev/stderr"
+        exit 1
+      }
+      if (block !~ /"\$\{MODOFORGE_IMAGE_PYTHON\}"[[:space:]]+(-BE|-EB|-B[[:space:]]+-E|-E[[:space:]]+-B)[[:space:]]+.*\/run\/sync-uv-overrides\.py[[:space:]]+&&/) {
+        print "verify-vllm.py RUN does not invoke sync-uv-overrides.py with -B and -E" > "/dev/stderr"
+        exit 1
+      }
+      if (block !~ /"\$\{MODOFORGE_IMAGE_PYTHON\}"[[:space:]]+(-BE|-EB|-B[[:space:]]+-E|-E[[:space:]]+-B)[[:space:]]+.*\/run\/sync-uv-overrides\.py[[:space:]]+--check[[:space:]]+&&/) {
+        print "verify-vllm.py RUN does not invoke sync-uv-overrides.py --check with -B and -E" > "/dev/stderr"
         exit 1
       }
       if (block !~ /"\$\{MODOFORGE_IMAGE_PYTHON\}"[[:space:]]+(-BE|-EB|-B[[:space:]]+-E|-E[[:space:]]+-B)[[:space:]]+.*\/run\/verify-vllm\.py/) {
