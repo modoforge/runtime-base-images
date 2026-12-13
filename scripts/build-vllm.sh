@@ -66,6 +66,7 @@ while IFS= read -r row; do
   run docker buildx build \
     --platform "$target_platforms" \
     --file "${ROOT}/runtime-base-vllm.dockerfile" \
+    --build-arg "BASE_TAG=${tag}" \
     --build-arg "UPSTREAM_IMAGE=$(jq -r '.upstream_image' <<<"$row")" \
     --build-arg "PYTHON_VERSION=$(jq -r '.python' <<<"$row")" \
     --build-arg "NUMPY_VERSION=$(jq -r '.numpy' <<<"$row")" \

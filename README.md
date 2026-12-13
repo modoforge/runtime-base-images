@@ -44,20 +44,19 @@ mappings and templates for its remaining local runtimes.
 
 The vLLM rows in `vllm-matrix.json` wrap digest-pinned upstream OCI images using
 `runtime-base-vllm.dockerfile` (`LABEL`, `ENV`, `USER root`, `ENTRYPOINT []`,
-and a `RUN --network=none` step that runs `scripts/sync-uv-overrides.py` and
-`scripts/verify-vllm.py`). When an upstream image uses `UV_OVERRIDE` (for
-example `vllm/vllm-openai:v0.30.0` overriding `nvidia-nccl-cu13` via `uv`),
-`sync-uv-overrides.py` reconciles conflicting installed `.dist-info/METADATA`
-and `RECORD` entries so downstream ModoForge `pip --constraint` builds remain
-self-consistent without altering package code. Every local build and CI publish
-automatically verifies both `UV_OVERRIDE` metadata consistency and that the
-declared Python, NumPy, PyTorch, Triton, CUDA, and vLLM metadata match the
-packages installed in the upstream image before exporting or pushing any tag.
+and a `RUN --network=none` step that runs an optional per-tag hook at
+`scripts/vllm-hooks/<tag>.py` followed by `scripts/verify-vllm.py`). Per-tag
+hooks isolate upstream image quirks (such as `vllm-openai-v0.30.0`'s
+`torch`/`nvidia-nccl-cu13` metadata mismatch from `UV_OVERRIDE`) so they can be
+removed cleanly when that upstream tag is retired. Every local build and CI
+publish automatically verifies that the declared Python, NumPy, PyTorch,
+Triton, CUDA, and vLLM metadata match the packages installed in the upstream
+image before exporting or pushing any tag.
 
 The build context must be this repository root because `runtime-base.dockerfile`
 bind-mounts `install.sh`, `runtime-base-ffmpeg.dockerfile` bind-mounts
 `scripts/install-ffmpeg-deps.sh`, and `runtime-base-vllm.dockerfile` bind-mounts
-`scripts/sync-uv-overrides.py` and `scripts/verify-vllm.py` during the build.
+`scripts/vllm-hooks` and `scripts/verify-vllm.py` during the build.
 
 ## Local builds and pushes
 

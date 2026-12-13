@@ -3,6 +3,7 @@
 ARG UPSTREAM_IMAGE=scratch
 FROM ${UPSTREAM_IMAGE}
 
+ARG BASE_TAG=
 ARG UPSTREAM_IMAGE
 ARG PYTHON_VERSION
 ARG NUMPY_VERSION
@@ -49,21 +50,14 @@ USER root
 ENTRYPOINT []
 CMD ["bash"]
 
-# Upstream vLLM images (for example vllm/vllm-openai:v0.30.0) may use
-# `uv pip install --override` (via UV_OVERRIDE=/etc/uv-overrides.txt) to
-# upgrade a transitive CUDA library such as nvidia-nccl-cu13 without updating
-# the parent wheel's Requires-Dist metadata (torch still pins 2.29.7 while
-# 2.30.7 is installed). Downstream ModoForge runtimes install with standard
-# `pip install --constraint` and freeze base packages, which cannot override
-# Requires-Dist and would otherwise fail with ResolutionImpossible.
-#
-# Reconcile conflicting installed .dist-info/METADATA and RECORD entries with
-# UV_OVERRIDE here at the base-image boundary, re-check consistency from a
-# fresh interpreter, and then run read-only base verification.
+# Optional per-tag build hook (scripts/vllm-hooks/<BASE_TAG>.py) for isolated
+# upstream image quirks (for example, vllm-openai-v0.30.0's torch/NCCL metadata
+# mismatch caused by UV_OVERRIDE), followed by read-only base verification.
 RUN --network=none \
     --mount=type=tmpfs,target=/tmp \
-    --mount=type=bind,source=scripts/sync-uv-overrides.py,target=/run/sync-uv-overrides.py,ro \
+    --mount=type=bind,source=scripts/vllm-hooks,target=/run/vllm-hooks,ro \
     --mount=type=bind,source=scripts/verify-vllm.py,target=/run/verify-vllm.py,ro \
-    HOME=/tmp "${MODOFORGE_IMAGE_PYTHON}" -B -E /run/sync-uv-overrides.py \
-    && HOME=/tmp "${MODOFORGE_IMAGE_PYTHON}" -B -E /run/sync-uv-overrides.py --check \
+    if [ -n "${BASE_TAG}" ] && [ -f "/run/vllm-hooks/${BASE_TAG}.py" ]; then \
+      HOME=/tmp "${MODOFORGE_IMAGE_PYTHON}" -B -E "/run/vllm-hooks/${BASE_TAG}.py"; \
+    fi \
     && HOME=/tmp "${MODOFORGE_IMAGE_PYTHON}" -B -E /run/verify-vllm.py

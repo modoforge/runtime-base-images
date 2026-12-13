@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# Verify the vLLM Dockerfile reconciles UV_OVERRIDE metadata and runs scripts/verify-vllm.py
+# Verify the vLLM Dockerfile runs optional per-tag hooks and scripts/verify-vllm.py
 # inside a single network-disabled RUN instruction.
 awk '
   /^RUN / {
@@ -16,16 +16,12 @@ awk '
         print "verify-vllm.py RUN is missing --network=none" > "/dev/stderr"
         exit 1
       }
-      if (index(block, "source=scripts/sync-uv-overrides.py") == 0) {
-        print "verify-vllm.py RUN is missing bind mount for scripts/sync-uv-overrides.py" > "/dev/stderr"
+      if (index(block, "source=scripts/vllm-hooks") == 0) {
+        print "verify-vllm.py RUN is missing bind mount for scripts/vllm-hooks" > "/dev/stderr"
         exit 1
       }
-      if (block !~ /"\$\{MODOFORGE_IMAGE_PYTHON\}"[[:space:]]+(-BE|-EB|-B[[:space:]]+-E|-E[[:space:]]+-B)[[:space:]]+.*\/run\/sync-uv-overrides\.py[[:space:]]+&&/) {
-        print "verify-vllm.py RUN does not invoke sync-uv-overrides.py with -B and -E" > "/dev/stderr"
-        exit 1
-      }
-      if (block !~ /"\$\{MODOFORGE_IMAGE_PYTHON\}"[[:space:]]+(-BE|-EB|-B[[:space:]]+-E|-E[[:space:]]+-B)[[:space:]]+.*\/run\/sync-uv-overrides\.py[[:space:]]+--check[[:space:]]+&&/) {
-        print "verify-vllm.py RUN does not invoke sync-uv-overrides.py --check with -B and -E" > "/dev/stderr"
+      if (block !~ /"\$\{MODOFORGE_IMAGE_PYTHON\}"[[:space:]]+(-BE|-EB|-B[[:space:]]+-E|-E[[:space:]]+-B)[[:space:]]+"\/run\/vllm-hooks\/\$\{BASE_TAG\}\.py"/) {
+        print "verify-vllm.py RUN does not invoke per-tag vLLM hook with -B and -E" > "/dev/stderr"
         exit 1
       }
       if (block !~ /"\$\{MODOFORGE_IMAGE_PYTHON\}"[[:space:]]+(-BE|-EB|-B[[:space:]]+-E|-E[[:space:]]+-B)[[:space:]]+.*\/run\/verify-vllm\.py/) {
@@ -51,6 +47,7 @@ while IFS= read -r tag; do
   local_cmd="$(make vllm TAG="$tag")"
   push_cmd="$(make push-vllm TAG="$tag")"
   grep -Fq -- "--file $(pwd)/runtime-base-vllm.dockerfile" <<<"$local_cmd"
+  grep -Fq -- "--build-arg BASE_TAG=$tag" <<<"$local_cmd"
   grep -Fq -- "--load" <<<"$local_cmd"
   grep -Fq -- "--push" <<<"$push_cmd"
 done < <(jq -r '.include[].tag' vllm-matrix.json)
