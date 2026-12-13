@@ -1,0 +1,18 @@
+# Repository metadata, CI, docs, and tests
+.git/
+.github/
+tests/
+README.md
+Makefile
+
+# Python bytecode and tool caches
+**/__pycache__/
+**/*.py[cod]
+**/.pytest_cache/
+
+# OS and editor artifacts
+**/.DS_Store
+**/*.swp
+**/*.swo
+**/*~
+*.log

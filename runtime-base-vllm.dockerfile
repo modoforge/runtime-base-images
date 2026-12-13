@@ -48,3 +48,8 @@ ENV DEBIAN_FRONTEND=noninteractive \
 USER root
 ENTRYPOINT []
 CMD ["bash"]
+
+RUN --network=none \
+    --mount=type=tmpfs,target=/tmp \
+    --mount=type=bind,source=scripts/verify-vllm.py,target=/run/verify-vllm.py,ro \
+    HOME=/tmp "${MODOFORGE_IMAGE_PYTHON}" -B -E /run/verify-vllm.py

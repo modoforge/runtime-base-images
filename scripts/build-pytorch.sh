@@ -3,6 +3,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "${ROOT}/scripts/common.sh"
 MATRIX="${ROOT}/pytorch-matrix.json"
 IMAGE_BASE="${IMAGE_BASE:-runtime-base}"
 REQUESTED_TAG="all"
@@ -37,23 +38,8 @@ while (($#)); do
   esac
 done
 
-command -v jq >/dev/null || { echo "jq is required" >&2; exit 69; }
-command -v docker >/dev/null || { echo "docker is required" >&2; exit 69; }
-docker buildx version >/dev/null
-
-if [[ "$REQUESTED_TAG" != "all" ]] \
-    && ! jq -e --arg tag "$REQUESTED_TAG" '.include[] | select(.tag == $tag)' "$MATRIX" >/dev/null; then
-  echo "Unknown PyTorch image tag: $REQUESTED_TAG" >&2
-  exit 64
-fi
-
-run() {
-  if [[ "$DRY_RUN" == "1" ]]; then
-    printf ' +'; printf ' %q' "$@"; printf '\n'
-  else
-    "$@"
-  fi
-}
+require_build_tools
+validate_matrix_tag "$MATRIX" "$REQUESTED_TAG" "PyTorch"
 
 jq -c --arg requested "$REQUESTED_TAG" \
   '.include[] | select($requested == "all" or .tag == $requested)' "$MATRIX" |
@@ -62,20 +48,11 @@ while IFS= read -r row; do
   row_platforms="$(jq -r --arg tag "$tag" \
     '.platforms as $platforms | ($platforms["base-overrides"][$tag] // $platforms.default) | join(",")' \
     "$MATRIX")"
-  if [[ -n "$PLATFORMS" ]]; then
-    target_platforms="$PLATFORMS"
-  elif ((PUSH)); then
-    target_platforms="$row_platforms"
-  else
-    target_platforms="linux/amd64"
-  fi
+  target_platforms="$(resolve_matrix_platforms "$row_platforms" "$PLATFORMS" "$PUSH" "$tag")"
 
   output_args=(--load)
   if ((PUSH)); then
     output_args=(--push)
-  elif [[ "$target_platforms" == *,* ]]; then
-    echo "Cannot --load multiple platforms for ${tag}; use --platforms or --push" >&2
-    exit 64
   fi
 
   tag_args=(--tag "${IMAGE_BASE}:${tag}")

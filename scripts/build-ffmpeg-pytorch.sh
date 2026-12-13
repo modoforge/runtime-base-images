@@ -3,6 +3,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "${ROOT}/scripts/common.sh"
 MATRIX="${ROOT}/ffmpeg-pytorch-matrix.json"
 PYTORCH_MATRIX="${ROOT}/pytorch-matrix.json"
 IMAGE_BASE="${IMAGE_BASE:-runtime-base}"
@@ -44,23 +45,8 @@ while (($#)); do
   esac
 done
 
-command -v jq >/dev/null || { echo "jq is required" >&2; exit 69; }
-command -v docker >/dev/null || { echo "docker is required" >&2; exit 69; }
-docker buildx version >/dev/null
-
-if [[ "$REQUESTED_TAG" != "all" ]] \
-    && ! jq -e --arg tag "$REQUESTED_TAG" '.include[] | select(.tag == $tag)' "$MATRIX" >/dev/null; then
-  echo "Unknown FFmpeg-PyTorch image tag: $REQUESTED_TAG" >&2
-  exit 64
-fi
-
-run() {
-  if [[ "$DRY_RUN" == "1" ]]; then
-    printf ' +'; printf ' %q' "$@"; printf '\n'
-  else
-    "$@"
-  fi
-}
+require_build_tools
+validate_matrix_tag "$MATRIX" "$REQUESTED_TAG" "FFmpeg-PyTorch"
 
 jq -c --arg requested "$REQUESTED_TAG" \
   '.include[] | select($requested == "all" or .tag == $requested)' "$MATRIX" |
@@ -70,20 +56,11 @@ while IFS= read -r row; do
   row_platforms="$(jq -r --arg tag "$base_tag" \
     '.platforms as $platforms | ($platforms["base-overrides"][$tag] // $platforms.default) | join(",")' \
     "$PYTORCH_MATRIX")"
-  if [[ -n "$PLATFORMS" ]]; then
-    target_platforms="$PLATFORMS"
-  elif ((PUSH)); then
-    target_platforms="$row_platforms"
-  else
-    target_platforms="linux/amd64"
-  fi
+  target_platforms="$(resolve_matrix_platforms "$row_platforms" "$PLATFORMS" "$PUSH" "$tag")"
 
   output_args=(--load)
   if ((PUSH)); then
     output_args=(--push)
-  elif [[ "$target_platforms" == *,* ]]; then
-    echo "Cannot --load multiple platforms for ${tag}; use --platforms or --push" >&2
-    exit 64
   fi
 
   tag_args=(--tag "${IMAGE_BASE}:${tag}")
@@ -94,10 +71,9 @@ while IFS= read -r row; do
   run docker buildx build \
     --platform "$target_platforms" \
     --file "${ROOT}/runtime-base-ffmpeg.dockerfile" \
+    --build-arg "MODOFORGE_USE_CHINA_MIRRORS=${MODOFORGE_USE_CHINA_MIRRORS:-0}" \
     --build-arg "BASE_IMAGE=${IMAGE_BASE}:${base_tag}" \
     --build-arg "FFMPEG_IMAGE=${FFMPEG_IMAGE}:${FFMPEG_TAG}" \
-    --build-arg "LIBSNDFILE_PACKAGE_VERSION=$(jq -r '.libsndfile_package_version' <<<"$row")" \
-    --build-arg "LIBSNDFILE_VERSION=$(jq -r '.libsndfile_version' <<<"$row")" \
     "${tag_args[@]}" \
     "${output_args[@]}" \
     "$ROOT"

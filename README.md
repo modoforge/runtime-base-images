@@ -7,7 +7,7 @@ ModoForge runtime images:
 - `install.sh` installs the selected pinned Python packages.
 - `ffmpeg.dockerfile` builds the checksum-pinned FFmpeg foundation.
 - `runtime-base-ffmpeg.dockerfile` adds FFmpeg and its runtime libraries to a PyTorch base.
-- `runtime-base-vllm.dockerfile` adds ModoForge labels and environment metadata on top of pinned upstream vLLM images without adding filesystem layers.
+- `runtime-base-vllm.dockerfile` adds ModoForge labels and environment metadata on top of pinned upstream vLLM images and verifies them during the build.
 - `pytorch-matrix.json` declares the published PyTorch base variants and platform policy.
 - `ffmpeg-pytorch-matrix.json` declares the PyTorch parents that receive the fixed FFmpeg 6.1.6 layer.
 - `vllm-matrix.json` declares the pinned upstream vLLM images wrapped with ModoForge metadata.
@@ -43,13 +43,16 @@ mappings and templates for its remaining local runtimes.
 | PaddleOCR HPD | `hpd-parsing-vllm-latest-nvidia-gpu` | Wraps pinned upstream `ccr-2vdh3abv-pub.cnc.bj.baidubce.com/paddlepaddle/hpd-parsing-vllm:latest-nvidia-gpu` with ModoForge labels/ENV, CUDA 12.8 devel toolchain, and Paddle's `/home/hpd/venv` custom vLLM environment. |
 
 The vLLM rows in `vllm-matrix.json` wrap digest-pinned upstream OCI images using
-`runtime-base-vllm.dockerfile` (metadata-only: `LABEL`, `ENV`, `USER root`,
-`ENTRYPOINT []`, zero extra filesystem layers). Local builds can pass `--verify`
-to `scripts/build-vllm.sh` to check that every declared label and environment
-variable matches the installed Python, PyTorch, Triton, CUDA, and vLLM versions.
+`runtime-base-vllm.dockerfile` (`LABEL`, `ENV`, `USER root`, `ENTRYPOINT []`,
+and a read-only `RUN --network=none` check via `scripts/verify-vllm.py`). Every
+local build and CI publish automatically verifies that the declared Python,
+NumPy, PyTorch, Triton, CUDA, and vLLM metadata match the packages installed in
+the upstream image before exporting or pushing any tag.
 
 The build context must be this repository root because `runtime-base.dockerfile`
-bind-mounts the adjacent `install.sh` during the build.
+bind-mounts `install.sh`, `runtime-base-ffmpeg.dockerfile` bind-mounts
+`scripts/install-ffmpeg-deps.sh`, and `runtime-base-vllm.dockerfile` bind-mounts
+`scripts/verify-vllm.py` during the build.
 
 ## Local builds and pushes
 
@@ -73,8 +76,10 @@ make push-vllm TAG=vllm-openai-v0.30.0
 make push DATE_TAG="$(TZ=UTC git show -s --format=%cd --date=format-local:%Y%m%d HEAD)"
 ```
 
-Set `MODOFORGE_USE_CHINA_MIRRORS=1` for `make pytorch` or `make push-pytorch`
-to use the PyPI and PyTorch mirrors configured in `install.sh`. The default is `0`.
+Set `MODOFORGE_USE_CHINA_MIRRORS=1` for `make pytorch`, `make push-pytorch`,
+`make ffmpeg-pytorch`, or `make push-ffmpeg-pytorch` to use the China PyPI,
+PyTorch, and Debian apt mirrors configured in `install.sh` and
+`scripts/install-ffmpeg-deps.sh`. The default is `0`.
 
 Local Docker builds default to `linux/amd64` and load the result into the local
 Docker store. Set `PLATFORMS` to select another single local platform. Push

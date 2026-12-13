@@ -10,6 +10,25 @@ permissions:
   contents: read
 
 jobs:
+  self-test:
+    name: Repository self-tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Check script syntax and run offline tests
+        run: |
+          sh -n install.sh scripts/install-ffmpeg-deps.sh
+          bash -n scripts/common.sh scripts/build-*.sh
+          for test_script in tests/test-*.sh; do
+            echo "=== Running ${test_script} ==="
+            bash "${test_script}"
+          done
+
   compatibility:
     name: Check ${{ matrix.repository }}
     runs-on: ubuntu-latest

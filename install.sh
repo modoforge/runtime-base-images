@@ -62,8 +62,8 @@ if [ "${use_china_mirrors}" = 1 ]; then
         --no-index \
         --no-deps \
         --find-links "${CHINA_PYTORCH_FIND_LINKS_BASE}/${CUDA_TAG}/" \
-        --find-links "${CHINA_PYTORCH_INDEX_BASE}/${CUDA_TAG}/triton/"; then
-        install_pytorch
+        --find-links "${CHINA_PYTORCH_INDEX_BASE}/${CUDA_TAG}/triton/" \
+        && install_pytorch; then
         pytorch_installed=1
     else
         echo "info: PyTorch wheel mirror did not satisfy the request; falling back to ${pytorch_index_base}/${CUDA_TAG}" >&2

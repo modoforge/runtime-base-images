@@ -34,8 +34,10 @@ while (($#)); do
   esac
 done
 
-command -v docker >/dev/null || { echo "docker is required" >&2; exit 69; }
-docker buildx version >/dev/null
+if [[ "$DRY_RUN" != "1" ]]; then
+  command -v docker >/dev/null || { echo "docker is required" >&2; exit 69; }
+  docker buildx version >/dev/null || { echo "docker buildx is required" >&2; exit 69; }
+fi
 
 output_args=(--load)
 if ((PUSH)); then

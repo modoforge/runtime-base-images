@@ -3,6 +3,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "${ROOT}/scripts/common.sh"
 MATRIX="${ROOT}/cuda-toolkit-matrix.json"
 IMAGE_BASE="${IMAGE_BASE:-cuda-toolkit}"
 REQUESTED_TAG="all"
@@ -34,23 +35,8 @@ while (($#)); do
   esac
 done
 
-command -v jq >/dev/null || { echo "jq is required" >&2; exit 69; }
-command -v docker >/dev/null || { echo "docker is required" >&2; exit 69; }
-docker buildx version >/dev/null
-
-if [[ "$REQUESTED_TAG" != "all" ]] \
-    && ! jq -e --arg tag "$REQUESTED_TAG" '.include[] | select(.tag == $tag)' "$MATRIX" >/dev/null; then
-  echo "Unknown CUDA toolkit image tag: $REQUESTED_TAG" >&2
-  exit 64
-fi
-
-run() {
-  if [[ "$DRY_RUN" == "1" ]]; then
-    printf ' +'; printf ' %q' "$@"; printf '\n'
-  else
-    "$@"
-  fi
-}
+require_build_tools
+validate_matrix_tag "$MATRIX" "$REQUESTED_TAG" "CUDA toolkit"
 
 jq -c --arg requested "$REQUESTED_TAG" \
   '.include[] | select($requested == "all" or .tag == $requested)' "$MATRIX" |

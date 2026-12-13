@@ -39,7 +39,8 @@ ENV DEBIAN_FRONTEND=noninteractive \
 
 # Install the complete compatible PyTorch family atomically. TorchCodec is
 # omitted only when no release exists for the selected Torch family.
+ARG TARGETARCH
 RUN --mount=type=bind,source=install.sh,target=/tmp/install.sh \
-    --mount=type=cache,target=/root/.cache/pip \
+    --mount=type=cache,id=pip-${TARGETARCH},target=/root/.cache/pip,sharing=locked \
     env -u PIP_NO_CACHE_DIR PIP_CACHE_DIR=/root/.cache/pip \
     /bin/sh /tmp/install.sh
