@@ -2,16 +2,38 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# Verify runtime-base.dockerfile locks the pip cache per target architecture.
+TMPDIRS=()
+cleanup() {
+  local dir
+  for dir in "${TMPDIRS[@]+"${TMPDIRS[@]}"}"; do
+    rm -rf "${dir}"
+  done
+}
+trap cleanup EXIT
+
+# Verify every pip-cache RUN in runtime-base.dockerfile belongs to a stage that declares ARG TARGETARCH.
 awk '
   /^FROM / { in_stage = 1; has_targetarch = 0; next }
-  in_stage && /^ARG TARGETARCH$/ { has_targetarch = 1 }
-  in_stage && /^RUN / { in_run = 1; run_has_targetarch = has_targetarch }
-  in_run && index($0, "--mount=type=cache,id=pip-${TARGETARCH},target=/root/.cache/pip,sharing=locked") {
-    has_pip_cache = run_has_targetarch
+  in_stage && /^ARG TARGETARCH([[:space:]]|=|$)/ { has_targetarch = 1 }
+  in_stage && /^RUN / {
+    block = $0
+    while (sub(/\\$/, "", block) && (getline nextline) > 0) {
+      block = block " " nextline
+    }
+    if (index(block, "--mount=type=cache,id=pip-${TARGETARCH},target=/root/.cache/pip,sharing=locked") > 0) {
+      found++
+      if (!has_targetarch) {
+        print "pip cache RUN is missing ARG TARGETARCH in its stage" > "/dev/stderr"
+        exit 1
+      }
+    }
   }
-  in_run && !/\\$/ { in_run = 0 }
-  END { exit !has_pip_cache }
+  END {
+    if (found == 0) {
+      print "no pip cache RUN found in runtime-base.dockerfile" > "/dev/stderr"
+      exit 1
+    }
+  }
 ' runtime-base.dockerfile
 
 # Inspect both output modes without building or publishing any image.
@@ -31,7 +53,7 @@ run_install_fallback_case() {
   local expected_index="$2"
   local tmpdir
   tmpdir="$(mktemp -d)"
-  trap 'rm -rf "${tmpdir}"' RETURN
+  TMPDIRS+=("${tmpdir}")
 
   cat >"${tmpdir}/python" <<'EOF'
 #!/usr/bin/env sh
@@ -64,6 +86,7 @@ exit 0
 EOF
   chmod +x "${tmpdir}/python"
 
+  local rc=0
   PATH="${tmpdir}:${PATH}" \
   MOCK_PIP_LOG="${tmpdir}/pip.log" \
   MOCK_FAIL_STAGE="${fail_stage}" \
@@ -75,11 +98,21 @@ EOF
   TORCHCODEC_VERSION=0.7.0 \
   TRITON_VERSION=3.4.0 \
   CUDA_TAG=cu128 \
-    /bin/sh ./install.sh >/dev/null 2>"${tmpdir}/stderr.log"
+    /bin/sh ./install.sh >/dev/null 2>"${tmpdir}/stderr.log" || rc=$?
 
-  if [ -n "${expected_index}" ]; then
+  if [[ "$rc" -ne 0 ]]; then
+    echo "install.sh failed for fail_stage=${fail_stage} (rc=${rc}):" >&2
+    cat "${tmpdir}/stderr.log" >&2
+    exit 1
+  fi
+
+  if [[ -n "${expected_index}" ]]; then
     grep -Fq -- "--index-url ${expected_index}" "${tmpdir}/pip.log"
+    if [[ "${expected_index}" == *"mirrors.nju.edu.cn"* ]]; then
+      ! grep -Fq -- "download.pytorch.org" "${tmpdir}/pip.log"
+    fi
   else
+    grep -Fq -- "--no-index" "${tmpdir}/pip.log"
     ! grep -Fq -- "--index-url " "${tmpdir}/pip.log"
   fi
 }
@@ -88,3 +121,5 @@ run_install_fallback_case "none" ""
 run_install_fallback_case "aliyun" "https://mirrors.nju.edu.cn/pytorch/whl/cu128"
 run_install_fallback_case "deps" "https://mirrors.nju.edu.cn/pytorch/whl/cu128"
 run_install_fallback_case "deps_and_nju" "https://download.pytorch.org/whl/cu128"
+
+echo "test-pytorch-mirrors: OK"

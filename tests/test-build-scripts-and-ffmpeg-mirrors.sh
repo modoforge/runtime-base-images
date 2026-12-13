@@ -2,13 +2,26 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-sh -n scripts/install-ffmpeg-deps.sh
-bash -n scripts/common.sh scripts/build-ffmpeg.sh scripts/build-pytorch.sh scripts/build-ffmpeg-pytorch.sh scripts/build-vllm.sh scripts/build-cuda-toolkit.sh
+TMPDIRS=()
+cleanup() {
+  local dir
+  for dir in "${TMPDIRS[@]+"${TMPDIRS[@]}"}"; do
+    rm -rf "${dir}"
+  done
+}
+trap cleanup EXIT
+
+make_tmpdir() {
+  local dir
+  dir="$(mktemp -d)"
+  TMPDIRS+=("${dir}")
+  printf '%s' "${dir}"
+}
+
 grep -Fq 'source=scripts/install-ffmpeg-deps.sh' runtime-base-ffmpeg.dockerfile
 
 export DRY_RUN=1
 
-# 1. Verify platform validation across matrix build scripts.
 expect_exit_64() {
   local rc=0
   "$@" >/dev/null 2>&1 || rc=$?
@@ -18,34 +31,60 @@ expect_exit_64() {
   fi
 }
 
-# Unsupported arm64 on amd64-only CUDA / FFmpeg-CUDA / vLLM rows must fail with exit 64.
-expect_exit_64 scripts/build-pytorch.sh --tag torch2.8.0-py3.10-cu128 --platforms linux/arm64
-expect_exit_64 scripts/build-ffmpeg-pytorch.sh --tag torch2.8.0-py3.10-cu128-ffmpeg6.1.6 --platforms linux/arm64
-expect_exit_64 scripts/build-vllm.sh --tag vllm-openai-v0.30.0 --platforms linux/arm64
+# Resolve representative tags dynamically from matrix files so matrix bumps do not break tests.
+cuda_amd64_tag="$(jq -r '
+  .platforms as $p
+  | .include[]
+  | select((($p["base-overrides"][.tag] // $p.default) | index("linux/arm64")) == null)
+  | .tag
+' pytorch-matrix.json | head -n 1)"
+multi_cpu_tag="$(jq -r '
+  .platforms as $p
+  | .include[]
+  | select((($p["base-overrides"][.tag] // $p.default) | length) > 1)
+  | .tag
+' pytorch-matrix.json | head -n 1)"
+ff_cuda_amd64_tag="$(jq -r --arg base "${cuda_amd64_tag}" '.include[] | select(.base_tag == $base) | .tag' ffmpeg-pytorch-matrix.json | head -n 1)"
+ff_multi_cpu_tag="$(jq -r --arg base "${multi_cpu_tag}" '.include[] | select(.base_tag == $base) | .tag' ffmpeg-pytorch-matrix.json | head -n 1)"
+vllm_amd64_tag="$(jq -r '
+  .platforms as $p
+  | .include[]
+  | select((($p["base-overrides"][.tag] // $p.default) | index("linux/arm64")) == null)
+  | .tag
+' vllm-matrix.json | head -n 1)"
 
-# Multi-platform local --load must fail with exit 64.
-expect_exit_64 scripts/build-pytorch.sh --tag torch2.3.1-py3.10-cpu --platforms linux/amd64,linux/arm64
+test -n "${cuda_amd64_tag}"
+test -n "${multi_cpu_tag}"
+test -n "${ff_cuda_amd64_tag}"
+test -n "${ff_multi_cpu_tag}"
+test -n "${vllm_amd64_tag}"
 
-# Valid subset platform on multi-arch CPU rows must succeed.
-arm_pt="$(scripts/build-pytorch.sh --tag torch2.3.1-py3.10-cpu --platforms linux/arm64)"
+# 1. Verify platform validation across matrix build scripts.
+expect_exit_64 scripts/build-pytorch.sh --tag "${cuda_amd64_tag}" --platforms linux/arm64
+expect_exit_64 scripts/build-ffmpeg-pytorch.sh --tag "${ff_cuda_amd64_tag}" --platforms linux/arm64
+expect_exit_64 scripts/build-vllm.sh --tag "${vllm_amd64_tag}" --platforms linux/arm64
+expect_exit_64 scripts/build-pytorch.sh --tag "${multi_cpu_tag}" --platforms linux/amd64,linux/arm64
+
+arm_pt="$(scripts/build-pytorch.sh --tag "${multi_cpu_tag}" --platforms linux/arm64)"
 grep -Fq -- '--platform linux/arm64 ' <<<"$arm_pt"
-arm_ff="$(scripts/build-ffmpeg-pytorch.sh --tag torch2.3.1-py3.10-cpu-ffmpeg6.1.6 --platforms linux/arm64)"
+arm_ff="$(scripts/build-ffmpeg-pytorch.sh --tag "${ff_multi_cpu_tag}" --platforms linux/arm64)"
 grep -Fq -- '--platform linux/arm64 ' <<<"$arm_ff"
 
-# Omitting --platforms resolves a valid single platform for local --load.
-default_cuda="$(scripts/build-pytorch.sh --tag torch2.8.0-py3.10-cu128)"
+default_cuda="$(scripts/build-pytorch.sh --tag "${cuda_amd64_tag}")"
 grep -Fq -- '--platform linux/amd64 ' <<<"$default_cuda"
-default_multi="$(scripts/build-pytorch.sh --tag torch2.3.1-py3.10-cpu)"
+default_multi="$(scripts/build-pytorch.sh --tag "${multi_cpu_tag}")"
 grep -Eq -- '--platform linux/(amd64|arm64) ' <<<"$default_multi"
 
-# DRY_RUN=1 must succeed even without docker installed on PATH.
-no_docker_dir="$(mktemp -d)"
-trap 'rm -rf "${no_docker_dir}"' EXIT
-for tool in jq dirname uname; do
-  ln -s "$(command -v "$tool")" "${no_docker_dir}/${tool}"
-done
-PATH="${no_docker_dir}" "$(command -v bash)" scripts/build-pytorch.sh --tag torch2.8.0-py3.10-cu128 >/dev/null
-PATH="${no_docker_dir}" "$(command -v bash)" scripts/build-ffmpeg.sh >/dev/null
+# DRY_RUN=1 must never invoke docker (nor require docker to be installed).
+docker_trap_dir="$(make_tmpdir)"
+cat > "${docker_trap_dir}/docker" <<'EOF'
+#!/usr/bin/env sh
+echo "docker must not be called under DRY_RUN=1" >&2
+exit 99
+EOF
+chmod +x "${docker_trap_dir}/docker"
+PATH="${docker_trap_dir}:${PATH}" scripts/build-pytorch.sh --tag "${cuda_amd64_tag}" >/dev/null
+PATH="${docker_trap_dir}:${PATH}" scripts/build-ffmpeg.sh >/dev/null
 
 # 2. Verify MODOFORGE_USE_CHINA_MIRRORS forwarding for FFmpeg-PyTorch builds.
 unset MODOFORGE_USE_CHINA_MIRRORS
@@ -62,8 +101,7 @@ run_ffmpeg_deps_case() {
   local china_flag="$1"
   local fail_apt="$2"
   local tmpdir
-  tmpdir="$(mktemp -d)"
-  trap 'rm -rf "${tmpdir}"' RETURN
+  tmpdir="$(make_tmpdir)"
 
   mkdir -p "${tmpdir}/bin" "${tmpdir}/etc/apt/sources.list.d" "${tmpdir}/etc/apt/apt.conf.d" \
     "${tmpdir}/etc/ld.so.conf.d" "${tmpdir}/var/lib/apt/lists"
@@ -79,6 +117,7 @@ run_ffmpeg_deps_case() {
   cat > "${tmpdir}/bin/apt-get" <<'EOF'
 #!/usr/bin/env sh
 set -eu
+printf '%s\n' "$*" >> "${APT_LOG}"
 if [ -e "${APT_ETC_DIR}/apt.conf.d/docker-clean" ]; then
   echo "docker-clean was not removed during apt-get" >&2
   exit 11
@@ -91,7 +130,7 @@ else
   grep -Fq 'http://security.debian.org/debian-security' "${APT_ETC_DIR}/sources.list" || exit 15
 fi
 if [ "${FAIL_APT}" = "1" ]; then
-  exit 1
+  exit 42
 fi
 exit 0
 EOF
@@ -127,6 +166,7 @@ EOF
 
   local rc=0
   PATH="${tmpdir}/bin:${PATH}" \
+  APT_LOG="${tmpdir}/apt.log" \
   APT_ETC_DIR="${tmpdir}/etc/apt" \
   APT_LISTS_DIR="${tmpdir}/var/lib/apt/lists" \
   LD_SO_CONF_DIR="${tmpdir}/etc/ld.so.conf.d" \
@@ -137,15 +177,17 @@ EOF
 
   if [[ "${china_flag}" == "maybe" ]]; then
     [[ "$rc" -eq 64 ]] || { echo "expected exit 64 for invalid flag, got ${rc}" >&2; exit 1; }
+    [[ ! -e "${tmpdir}/apt.log" ]] || { echo "apt-get should not run for invalid china flag" >&2; exit 1; }
   elif [[ "${fail_apt}" == "1" ]]; then
-    [[ "$rc" -ne 0 ]] || { echo "expected non-zero exit when apt fails" >&2; exit 1; }
+    [[ "$rc" -eq 42 ]] || { echo "expected exit 42 when apt fails, got ${rc}" >&2; exit 1; }
+    [[ -s "${tmpdir}/apt.log" ]] || { echo "mock apt-get was not invoked" >&2; exit 1; }
   else
     [[ "$rc" -eq 0 ]] || { echo "unexpected failure (rc=${rc}): $(cat "${tmpdir}/stderr.log")" >&2; exit 1; }
+    [[ -s "${tmpdir}/apt.log" ]] || { echo "mock apt-get was not invoked" >&2; exit 1; }
     [[ ! -e "${tmpdir}/var/lib/apt/lists/stale-index" ]] || { echo "apt lists not cleaned" >&2; exit 1; }
     [[ "$(cat "${tmpdir}/etc/ld.so.conf.d/ffmpeg.conf")" == "/opt/ffmpeg/lib" ]] || { echo "missing ffmpeg.conf" >&2; exit 1; }
   fi
 
-  # Original apt sources and docker-clean must always be restored cleanly.
   [[ "$(cat "${tmpdir}/etc/apt/sources.list.d/debian.sources")" == "${orig_debian}" ]] || { echo "debian.sources not restored" >&2; exit 1; }
   [[ "$(cat "${tmpdir}/etc/apt/sources.list")" == "${orig_list}" ]] || { echo "sources.list not restored" >&2; exit 1; }
   [[ "$(cat "${tmpdir}/etc/apt/apt.conf.d/docker-clean")" == "${orig_clean}" ]] || { echo "docker-clean not restored" >&2; exit 1; }

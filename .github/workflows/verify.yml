@@ -21,13 +21,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Check script syntax and run offline tests
-        run: |
-          sh -n install.sh scripts/install-ffmpeg-deps.sh
-          bash -n scripts/common.sh scripts/build-*.sh
-          for test_script in tests/test-*.sh; do
-            echo "=== Running ${test_script} ==="
-            bash "${test_script}"
-          done
+        run: make test
 
   compatibility:
     name: Check ${{ matrix.repository }}
